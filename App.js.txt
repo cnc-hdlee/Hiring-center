@@ -1,0 +1,383 @@
+import { useState, useEffect, useRef, useCallback, useReducer } from "react";
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, CartesianGrid } from "recharts";
+
+const CHANNELS = ["잡코리아", "사람인", "링크드인", "자사홈페이지", "추천채용", "인디드"];
+const CH_COLORS = { "잡코리아": "#6366f1", "사람인": "#f59e0b", "링크드인": "#0a66c2", "자사홈페이지": "#10b981", "추천채용": "#ec4899", "인디드": "#8b5cf6" };
+const POSITIONS = ["프론트엔드", "백엔드", "디자이너", "PM", "마케터", "데이터분석"];
+const STAGES = ["서류", "1차면접", "2차면접", "최종합격", "불합격"];
+const STAGE_C = { "서류": "#6366f1", "1차면접": "#f59e0b", "2차면접": "#3b82f6", "최종합격": "#10b981", "불합격": "#ef4444" };
+const NAMES = ["김민수","이서연","박지훈","최유진","정도현","한소희","오승우","신예림","강태영","윤지아","임재현","문하늘","배성민","조아영","황준서","송다은","류현우","전서윤","안도윤","노은서","장해인","권수빈","홍시우","남채원","고유찬","서지민","양하은","심준호","유다인","손태윤"];
+
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const rid = () => Math.random().toString(36).slice(2, 7);
+const now = () => { const d = new Date(); return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}:${String(d.getSeconds()).padStart(2,"0")}`; };
+
+const initTimeline = () => {
+  const pts = [];
+  for (let i = 30; i >= 0; i--) {
+    const t = new Date(Date.now() - i * 2000);
+    const label = `${String(t.getHours()).padStart(2,"0")}:${String(t.getMinutes()).padStart(2,"0")}:${String(t.getSeconds()).padStart(2,"0")}`;
+    const row = { time: label, total: 0 };
+    CHANNELS.forEach(ch => { const v = Math.floor(Math.random() * 4); row[ch] = v; row.total += v; });
+    pts.push(row);
+  }
+  return pts;
+};
+
+const initFeed = () => Array.from({ length: 8 }, () => ({
+  id: rid(), name: pick(NAMES), channel: pick(CHANNELS), position: pick(POSITIONS), stage: "서류", time: now(), isNew: false
+}));
+
+const initStats = () => {
+  const s = {};
+  CHANNELS.forEach(ch => s[ch] = Math.floor(Math.random() * 40) + 20);
+  return s;
+};
+
+function reducer(state, action) {
+  switch (action.type) {
+    case "TICK": {
+      const { newApplicants } = action;
+      const timeline = [...state.timeline.slice(-59)];
+      const row = { time: now(), total: 0 };
+      CHANNELS.forEach(ch => { const v = newApplicants.filter(a => a.channel === ch).length; row[ch] = v; row.total += v; });
+      timeline.push(row);
+      const stats = { ...state.stats };
+      newApplicants.forEach(a => { stats[a.channel] = (stats[a.channel] || 0) + 1; });
+      const feed = [...newApplicants.map(a => ({ ...a, isNew: true })), ...state.feed].slice(0, 30);
+      return { ...state, timeline, stats, feed, totalToday: state.totalToday + newApplicants.length, totalAll: state.totalAll + newApplicants.length };
+    }
+    case "FADE_NEW":
+      return { ...state, feed: state.feed.map(f => ({ ...f, isNew: false })) };
+    case "ADD_INTERVIEW":
+      return { ...state, interviews: [action.payload, ...state.interviews] };
+    case "UPDATE_IV":
+      return { ...state, interviews: state.interviews.map(iv => iv.id === action.id ? { ...iv, status: action.status } : iv) };
+    case "REMOVE_IV":
+      return { ...state, interviews: state.interviews.filter(iv => iv.id !== action.id) };
+    default: return state;
+  }
+}
+
+const CustomTooltip = ({ active, payload, label }) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div style={{ background: "rgba(15,23,42,.88)", backdropFilter: "blur(8px)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 10, padding: "10px 14px", fontSize: 11, color: "#e2e8f0", minWidth: 130 }}>
+      <p style={{ fontWeight: 700, marginBottom: 6, color: "#fff" }}>{label}</p>
+      {payload.map((p, i) => (
+        <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
+          <span style={{ width: 8, height: 8, borderRadius: 4, background: p.color, display: "inline-block" }} />
+          <span>{p.name}</span>
+          <span style={{ marginLeft: "auto", fontWeight: 600, color: "#fff" }}>{p.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+export default function CommandCenter() {
+  const [state, dispatch] = useReducer(reducer, {
+    timeline: initTimeline(),
+    feed: initFeed(),
+    stats: initStats(),
+    totalToday: 187,
+    totalAll: 2463,
+    interviews: [
+      { id: "i1", name: "이서연", position: "프론트엔드", date: "2026-04-07", time: "10:00", type: "대면", status: "예정" },
+      { id: "i2", name: "박지훈", position: "백엔드", date: "2026-04-07", time: "14:00", type: "화상", status: "예정" },
+      { id: "i3", name: "최유진", position: "디자이너", date: "2026-04-08", time: "11:00", type: "대면", status: "예정" },
+      { id: "i4", name: "한소희", position: "PM", date: "2026-04-06", time: "09:00", type: "화상", status: "완료" },
+      { id: "i5", name: "정도현", position: "마케터", date: "2026-04-06", time: "15:00", type: "전화", status: "완료" },
+    ],
+  });
+
+  const [tab, setTab] = useState(0);
+  const [pulse, setPulse] = useState(false);
+  const feedRef = useRef(null);
+
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const count = Math.random() < 0.3 ? 0 : Math.floor(Math.random() * 3) + 1;
+      const newApplicants = Array.from({ length: count }, () => ({
+        id: rid(), name: pick(NAMES), channel: pick(CHANNELS), position: pick(POSITIONS), stage: "서류", time: now()
+      }));
+      dispatch({ type: "TICK", newApplicants });
+      if (count > 0) { setPulse(true); setTimeout(() => setPulse(false), 600); }
+      setTimeout(() => dispatch({ type: "FADE_NEW" }), 1500);
+    }, 2000);
+    return () => clearInterval(iv);
+  }, []);
+
+  const [ivForm, setIvForm] = useState({ name: "", position: "", date: "", time: "", type: "대면" });
+  const addIv = () => {
+    if (!ivForm.name || !ivForm.date || !ivForm.time) return;
+    dispatch({ type: "ADD_INTERVIEW", payload: { ...ivForm, id: rid(), status: "예정" } });
+    setIvForm({ name: "", position: "", date: "", time: "", type: "대면" });
+  };
+
+  const totalCh = Object.values(state.stats).reduce((a, b) => a + b, 0);
+  const pieData = CHANNELS.map(ch => ({ name: ch, value: state.stats[ch] || 0 }));
+  const barData = POSITIONS.map(p => ({ name: p, count: state.feed.filter(f => f.position === p).length + Math.floor(Math.random() * 15) + 5 }));
+  const stageData = STAGES.map(s => ({ name: s, value: s === "서류" ? 42 : s === "1차면접" ? 28 : s === "2차면접" ? 15 : s === "최종합격" ? 8 : 7 }));
+  const upcomingIvs = state.interviews.filter(iv => iv.status === "예정").sort((a, b) => new Date(a.date + "T" + a.time) - new Date(b.date + "T" + b.time));
+
+  const card = "rounded-2xl border border-white/10 shadow-lg";
+  const glass = "bg-gradient-to-br from-slate-800/80 to-slate-900/90 backdrop-blur-xl";
+
+  return (
+    <div style={{ fontFamily: "'Pretendard','SF Pro','Apple SD Gothic Neo',sans-serif", background: "linear-gradient(145deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%)" }}
+      className="min-h-screen text-white p-3 md:p-5">
+      <div className="max-w-5xl mx-auto">
+        <div className="flex items-center justify-between mb-5">
+          <div className="flex items-center gap-3">
+            <div className={`w-3 h-3 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/50 ${pulse ? "animate-ping" : ""}`} style={{ animationDuration: "0.6s" }} />
+            <div>
+              <h1 className="text-lg md:text-xl font-bold tracking-tight">채용 커맨드센터</h1>
+              <p className="text-[10px] text-slate-400">LIVE · 실시간 지원자 모니터링</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right hidden md:block">
+              <p className="text-[10px] text-slate-500">마지막 업데이트</p>
+              <p className="text-xs font-mono text-emerald-400">{now()}</p>
+            </div>
+            <div className="flex gap-1 bg-slate-800/60 rounded-xl p-0.5 border border-white/5">
+              {["실시간", "일정관리"].map((t, i) => (
+                <button key={t} onClick={() => setTab(i)}
+                  className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-all ${tab === i ? "bg-indigo-600 text-white shadow-lg shadow-indigo-600/30" : "text-slate-400 hover:text-white"}`}>
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {tab === 0 && (
+          <>
+            <div className="grid grid-cols-4 gap-3 mb-4">
+              {[
+                { label: "오늘 지원", value: state.totalToday, delta: "+12%", color: "from-indigo-500/20 to-indigo-600/5", accent: "text-indigo-400", border: "border-indigo-500/20" },
+                { label: "누적 지원", value: state.totalAll.toLocaleString(), delta: "", color: "from-cyan-500/20 to-cyan-600/5", accent: "text-cyan-400", border: "border-cyan-500/20" },
+                { label: "예정 면접", value: upcomingIvs.length, delta: "이번주", color: "from-amber-500/20 to-amber-600/5", accent: "text-amber-400", border: "border-amber-500/20" },
+                { label: "합격률", value: "18.2%", delta: "+2.1%p", color: "from-emerald-500/20 to-emerald-600/5", accent: "text-emerald-400", border: "border-emerald-500/20" },
+              ].map((k, i) => (
+                <div key={i} className={`${card} bg-gradient-to-br ${k.color} border ${k.border} p-3 md:p-4 relative overflow-hidden`}>
+                  <div className="absolute top-0 right-0 w-16 h-16 bg-white/3 rounded-full -translate-y-1/2 translate-x-1/2" />
+                  <p className="text-[10px] text-slate-400 mb-1">{k.label}</p>
+                  <p className={`text-xl md:text-2xl font-bold ${k.accent}`}>{k.value}</p>
+                  {k.delta && <p className="text-[10px] text-emerald-400 mt-0.5">{k.delta}</p>}
+                </div>
+              ))}
+            </div>
+
+            <div className={`${card} ${glass} p-4 mb-4`}>
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold">실시간 지원 추이</span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                </div>
+                <div className="flex gap-2 flex-wrap">
+                  {CHANNELS.map(ch => (
+                    <span key={ch} className="flex items-center gap-1 text-[9px] text-slate-400">
+                      <span className="w-2 h-2 rounded-full" style={{ background: CH_COLORS[ch] }} />{ch}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <ResponsiveContainer width="100%" height={220}>
+                <AreaChart data={state.timeline} margin={{ left: -10, right: 5, top: 5 }}>
+                  <defs>
+                    {CHANNELS.map(ch => (
+                      <linearGradient key={ch} id={`g_${ch}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={CH_COLORS[ch]} stopOpacity={0.5} />
+                        <stop offset="100%" stopColor={CH_COLORS[ch]} stopOpacity={0} />
+                      </linearGradient>
+                    ))}
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                  <XAxis dataKey="time" tick={{ fontSize: 9, fill: "#64748b" }} interval="preserveStartEnd" />
+                  <YAxis tick={{ fontSize: 9, fill: "#64748b" }} />
+                  <Tooltip content={<CustomTooltip />} />
+                  {CHANNELS.map(ch => (
+                    <Area key={ch} type="monotone" dataKey={ch} stackId="1" stroke={CH_COLORS[ch]} fill={`url(#g_${ch})`} strokeWidth={1.5} />
+                  ))}
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+              <div className={`${card} ${glass} p-4`}>
+                <p className="text-xs font-bold mb-2 text-slate-300">채널 점유율</p>
+                <ResponsiveContainer width="100%" height={160}>
+                  <PieChart>
+                    <Pie data={pieData} dataKey="value" innerRadius={45} outerRadius={70} paddingAngle={2} stroke="none">
+                      {pieData.map((d, i) => <Cell key={i} fill={CH_COLORS[d.name]} />)}
+                    </Pie>
+                    <Tooltip content={<CustomTooltip />} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-1">
+                  {pieData.map(d => (
+                    <div key={d.name} className="flex items-center gap-1.5 text-[10px]">
+                      <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: CH_COLORS[d.name] }} />
+                      <span className="text-slate-400 truncate">{d.name}</span>
+                      <span className="ml-auto font-bold text-slate-200">{Math.round(d.value / (totalCh || 1) * 100)}%</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className={`${card} ${glass} p-4`}>
+                <p className="text-xs font-bold mb-3 text-slate-300">포지션별 지원 현황</p>
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={barData} layout="vertical" margin={{ left: 5, right: 10 }}>
+                    <XAxis type="number" tick={{ fontSize: 9, fill: "#64748b" }} />
+                    <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: "#94a3b8" }} width={55} />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Bar dataKey="count" name="지원자" radius={[0, 6, 6, 0]} fill="url(#barGrad)" />
+                    <defs>
+                      <linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="#6366f1" />
+                        <stop offset="100%" stopColor="#a78bfa" />
+                      </linearGradient>
+                    </defs>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className={`${card} ${glass} p-4`}>
+                <p className="text-xs font-bold mb-3 text-slate-300">채용 파이프라인</p>
+                <div className="space-y-2 mt-2">
+                  {stageData.map((s) => {
+                    const pct = (s.value / (stageData[0].value || 1)) * 100;
+                    return (
+                      <div key={s.name}>
+                        <div className="flex justify-between text-[10px] mb-1">
+                          <span className="text-slate-400">{s.name}</span>
+                          <span className="font-bold" style={{ color: STAGE_C[s.name] }}>{s.value}명</span>
+                        </div>
+                        <div className="h-3 bg-slate-700/50 rounded-full overflow-hidden">
+                          <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${STAGE_C[s.name]}cc, ${STAGE_C[s.name]}66)` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 pt-3 border-t border-white/5 flex items-center justify-between text-[10px]">
+                  <span className="text-slate-500">전환율 (서류→합격)</span>
+                  <span className="font-bold text-emerald-400">19.0%</span>
+                </div>
+              </div>
+            </div>
+
+            <div className={`${card} ${glass} p-4`}>
+              <div className="flex items-center gap-2 mb-3">
+                <span className="text-sm font-bold">실시간 지원 피드</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-medium">LIVE</span>
+              </div>
+              <div ref={feedRef} className="space-y-1.5 max-h-64 overflow-y-auto pr-1" style={{ scrollbarWidth: "thin", scrollbarColor: "#334155 transparent" }}>
+                {state.feed.map((f) => (
+                  <div key={f.id}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-500 ${f.isNew ? "bg-indigo-500/15 border border-indigo-500/20" : "bg-slate-800/40 border border-transparent hover:bg-slate-700/40"}`}>
+                    <div className="w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-bold text-white shrink-0"
+                      style={{ background: CH_COLORS[f.channel] }}>
+                      {f.channel[0]}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-white">{f.name}</span>
+                        {f.isNew && <span className="text-[8px] px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-300 font-bold animate-pulse">NEW</span>}
+                      </div>
+                      <p className="text-[10px] text-slate-500">{f.position} · {f.channel}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="text-[10px] font-mono text-slate-500">{f.time}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === 1 && (
+          <div className="space-y-4">
+            <div className={`${card} ${glass} p-4`}>
+              <p className="text-sm font-bold mb-3">면접 일정 추가</p>
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                {[
+                  { l: "지원자명", v: ivForm.name, k: "name", ph: "홍길동" },
+                  { l: "포지션", v: ivForm.position, k: "position", ph: "프론트엔드" },
+                  { l: "날짜", v: ivForm.date, k: "date", t: "date" },
+                  { l: "시간", v: ivForm.time, k: "time", t: "time" },
+                ].map(f => (
+                  <div key={f.k} className="flex flex-col gap-1">
+                    <label className="text-[10px] text-slate-500 font-medium">{f.l}</label>
+                    <input type={f.t || "text"} value={f.v} placeholder={f.ph || ""}
+                      onChange={e => setIvForm({ ...ivForm, [f.k]: e.target.value })}
+                      className="bg-slate-700/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" />
+                  </div>
+                ))}
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] text-slate-500 font-medium">유형</label>
+                  <select value={ivForm.type} onChange={e => setIvForm({ ...ivForm, type: e.target.value })}
+                    className="bg-slate-700/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50">
+                    {["대면", "화상", "전화"].map(o => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </div>
+              </div>
+              <button onClick={addIv} className="mt-3 w-full bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl py-2.5 text-sm font-semibold transition shadow-lg shadow-indigo-600/20">+ 일정 추가</button>
+            </div>
+
+            <div className={`${card} ${glass} p-4`}>
+              <p className="text-sm font-bold mb-3">📅 예정 면접 <span className="text-indigo-400 ml-1">{upcomingIvs.length}</span></p>
+              {upcomingIvs.length === 0 && <p className="text-xs text-slate-500 text-center py-8">예정된 면접이 없습니다.</p>}
+              <div className="space-y-2">
+                {upcomingIvs.map(iv => (
+                  <div key={iv.id} className="flex items-center gap-3 bg-slate-800/50 rounded-xl p-3 border border-white/5 hover:border-indigo-500/20 transition">
+                    <div className="w-12 text-center shrink-0">
+                      <p className="text-lg font-bold text-white">{iv.date.slice(8)}</p>
+                      <p className="text-[9px] text-slate-500">{iv.date.slice(5, 7)}월</p>
+                    </div>
+                    <div className="w-px h-10 bg-white/10" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-white">{iv.name}</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">{iv.type}</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500">{iv.position} · {iv.time}</p>
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button onClick={() => dispatch({ type: "UPDATE_IV", id: iv.id, status: "완료" })}
+                        className="px-3 py-1.5 text-[10px] rounded-lg bg-emerald-500/15 text-emerald-400 font-medium hover:bg-emerald-500/25 transition">완료</button>
+                      <button onClick={() => dispatch({ type: "UPDATE_IV", id: iv.id, status: "취소" })}
+                        className="px-3 py-1.5 text-[10px] rounded-lg bg-red-500/15 text-red-400 font-medium hover:bg-red-500/25 transition">취소</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={`${card} ${glass} p-4`}>
+              <p className="text-sm font-bold mb-3">✅ 완료 / 취소 내역</p>
+              <div className="space-y-1.5">
+                {state.interviews.filter(iv => iv.status !== "예정").map(iv => (
+                  <div key={iv.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-slate-800/30 border border-white/5">
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${iv.status === "완료" ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"}`}>{iv.status}</span>
+                    <span className="text-xs font-semibold text-slate-300">{iv.name}</span>
+                    <span className="text-[10px] text-slate-500">{iv.position}</span>
+                    <span className="text-[10px] text-slate-600 ml-auto font-mono">{iv.date} {iv.time}</span>
+                    <button onClick={() => dispatch({ type: "REMOVE_IV", id: iv.id })}
+                      className="text-[10px] text-slate-600 hover:text-red-400 transition ml-1">삭제</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <p className="text-center text-[9px] text-slate-600 mt-6">채용 커맨드센터 v2.0 · 총무팀</p>
+      </div>
+    </div>
+  );
+}
